@@ -68,16 +68,22 @@
 /* Scroll-triggered reveal animations */
 .js-reveal-ready [data-reveal]{
   opacity:0;
-  transform:translate3d(0,28px,0);
-  transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1);
+  transform:translate3d(0,22px,0);
+  transition:opacity .6s ease,transform .6s cubic-bezier(.2,.7,.2,1);
   transition-delay:var(--reveal-delay,0ms);
 }
 .js-reveal-ready [data-reveal].is-revealed{
   opacity:1;
   transform:translate3d(0,0,0);
 }
+@media(max-width:700px){
+  .js-reveal-ready [data-reveal]{
+    transform:translate3d(0,16px,0);
+    transition-duration:.5s;
+    transition-delay:0ms;
+  }
+}
 @media(prefers-reduced-motion:reduce){
-  html{scroll-behavior:auto}
   .js-reveal-ready [data-reveal],
   .js-reveal-ready [data-reveal].is-revealed{
     opacity:1!important;transform:none!important;transition:none!important;
@@ -207,11 +213,8 @@
 </script>
 
 <script>
-/* Lightweight, once-only scroll reveals. Without JS, content remains visible. */
+/* Mobile-friendly, once-only scroll reveals. */
 (function () {
-  if (!('IntersectionObserver' in window) ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
   const selectors = [
     '.section-heading', '.service-card', '.portfolio-item',
     '.about-grid > *', '.team-intro', '.team-founder',
@@ -219,36 +222,79 @@
     '.testimonial-wrap', '.video-grid > *',
     '.contact-info', '.contact-form', '.cta .container'
   ];
+
   const targets = [...new Set(selectors.flatMap(selector =>
     Array.from(document.querySelectorAll(selector))
   ))];
+
   if (!targets.length) return;
 
-  // Only hide content after confirming observer support.
+  // Keep content immediately visible when the visitor requests reduced motion.
+  if (window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  // Add the hiding class only after targets have been found.
   document.documentElement.classList.add('js-reveal-ready');
 
-  targets.forEach(element => {
+  targets.forEach((element, index) => {
     element.setAttribute('data-reveal', '');
-    const siblingSelector = selectors.join(',');
     const siblings = element.parentElement
-      ? Array.from(element.parentElement.children).filter(node => node.matches(siblingSelector))
+      ? Array.from(element.parentElement.children).filter(node =>
+          node.matches(selectors.join(','))
+        )
       : [];
-    const index = Math.max(0, siblings.indexOf(element));
-    element.style.setProperty('--reveal-delay', Math.min(index * 90, 360) + 'ms');
+    const siblingIndex = Math.max(0, siblings.indexOf(element));
+    element.style.setProperty(
+      '--reveal-delay',
+      (window.matchMedia('(max-width: 700px)').matches ? 0 : Math.min(siblingIndex * 70, 280)) + 'ms'
+    );
   });
 
-  const observer = new IntersectionObserver((entries, currentObserver) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('is-revealed');
-        currentObserver.unobserve(entry.target);
+  function reveal(element) {
+    element.classList.add('is-revealed');
+  }
+
+  // Modern mobile browsers: use a generous bottom margin and a very low threshold
+  // so short cards and narrow screens are detected reliably.
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries, currentObserver) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting || entry.intersectionRatio > 0) {
+          reveal(entry.target);
+          currentObserver.unobserve(entry.target);
+        }
+      });
+    }, {
+      threshold: 0,
+      rootMargin: '0px 0px 100px 0px'
+    });
+
+    targets.forEach(element => observer.observe(element));
+  } else {
+    // Older browsers: reveal elements as they enter the viewport on scroll.
+    const checkVisibility = () => {
+      const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+      targets.forEach(element => {
+        if (element.classList.contains('is-revealed')) return;
+        const rect = element.getBoundingClientRect();
+        if (rect.top < viewportHeight + 100 && rect.bottom > -100) reveal(element);
+      });
+    };
+    window.addEventListener('scroll', checkVisibility, { passive: true });
+    window.addEventListener('resize', checkVisibility);
+    checkVisibility();
+  }
+
+  // Safety net: never leave content hidden if a mobile browser suspends observers.
+  window.setTimeout(() => {
+    targets.forEach(element => {
+      const rect = element.getBoundingClientRect();
+      if (rect.top < (window.innerHeight || 0) + 150 && rect.bottom > -150) {
+        reveal(element);
       }
     });
-  }, { threshold: 0.12, rootMargin: '0px 0px -45px 0px' });
-
-  targets.forEach(element => observer.observe(element));
-})();
-</script>
+  }, 2500);
+})();</script>
 
 </body>
 </html>
